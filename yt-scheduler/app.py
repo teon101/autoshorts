@@ -6,7 +6,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 import os, json, uuid, datetime, hashlib, base64, secrets, requests as req
 
 app = Flask(__name__)
-app.secret_key = "yt-scheduler-secret-key"
+app.secret_key = os.environ.get("SECRET_KEY", "yt-scheduler-secret-key")
 os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
 
 UPLOAD_FOLDER = "uploads"
@@ -29,6 +29,10 @@ def generate_code_challenge(verifier):
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
 
 def load_client_secrets():
+    client_id = os.environ.get("GOOGLE_CLIENT_ID")
+    client_secret = os.environ.get("GOOGLE_CLIENT_SECRET")
+    if client_id and client_secret:
+        return {"client_id": client_id, "client_secret": client_secret}
     with open(CLIENT_SECRETS_FILE) as f:
         data = json.load(f)
     return data.get("web") or data.get("installed")
@@ -204,4 +208,5 @@ def delete_job(job_id):
     return jsonify({"message": "Deleted"})
 
 if __name__ == "__main__":
-    app.run(debug=True, port=5000)
+    port = int(os.environ.get("PORT", 5000))
+    app.run(debug=False, host="0.0.0.0", port=port)
