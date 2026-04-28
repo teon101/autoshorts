@@ -37,6 +37,12 @@ def load_client_secrets():
         data = json.load(f)
     return data.get("web") or data.get("installed")
 
+def get_redirect_uri():
+    uri = url_for("oauth_callback", _external=True)
+    if "localhost" not in uri and uri.startswith("http://"):
+        uri = uri.replace("http://", "https://", 1)
+    return uri
+
 # ── Job helpers ───────────────────────────────────────────────────────────────
 
 def load_jobs():
@@ -98,7 +104,7 @@ def auth():
     state = secrets.token_urlsafe(16)
     session["state"] = state
 
-    redirect_uri = url_for("oauth_callback", _external=True)
+    redirect_uri = get_redirect_uri()
     session["redirect_uri"] = redirect_uri
 
     params = {
