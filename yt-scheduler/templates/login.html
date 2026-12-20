@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>AutoShorts login</title>
+<style>
+  :root { --bg:#080c0a; --surface:#0d1410; --border:#1a2e20; --accent:#00ff7f; --text:#e8f5ec; --muted:#4a6654; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; min-height: 100vh; display: grid; place-items: center; }
+  form { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 32px; width: 320px; display: flex; flex-direction: column; gap: 14px; }
+  h1 { font-size: 1.3rem; font-weight: 900; }
+  h1 span { color: var(--accent); }
+  input { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; color: var(--text); font-size: 0.95rem; outline: none; }
+  input:focus { border-color: var(--accent); }
+  button { background: var(--accent); color: var(--bg); border: none; border-radius: 10px; padding: 12px; font-weight: 900; cursor: pointer; }
+  .err { color: #ff4444; font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<form method="post">
+  <h1>Auto<span>Shorts</span></h1>
+  <input type="password" name="password" placeholder="Password" autofocus required />
+  {% if error %}<div class="err">{{ error }}</div>{% endif %}
+  <button type="submit">Log in</button>
+</form>
+</body>
+</html>

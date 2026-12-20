@@ -133,7 +133,7 @@
   .job-title { font-weight: 800; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; }
   .job-time { font-family: var(--mono); font-size: 0.7rem; color: var(--muted); }
   .job-badge { font-family: var(--mono); font-size: 0.65rem; padding: 4px 10px; border-radius: 100px; text-transform: uppercase; letter-spacing: 0.8px; flex-shrink: 0; }
-  .badge-scheduled { background: rgba(240,224,64,0.08); color: var(--yellow); border: 1px solid rgba(240,224,64,0.3); }
+  .badge-legacy { background: rgba(240,224,64,0.08); color: var(--yellow); border: 1px solid rgba(240,224,64,0.3); }
   .badge-done { background: var(--accent-glow2); color: var(--accent); border: 1px solid rgba(0,255,127,0.3); }
   .job-del { background: none; border: 1px solid var(--border); color: var(--muted); padding: 5px 12px; border-radius: 6px; cursor: pointer; font-family: var(--mono); font-size: 0.68rem; transition: all 0.2s; flex-shrink: 0; }
   .job-del:hover { border-color: #ff4444; color: #ff4444; }
@@ -143,6 +143,21 @@
   .toast.show { display: block; }
   .toast.success { background: var(--surface2); border: 1px solid var(--accent); color: var(--accent); }
   .toast.error { background: var(--surface2); border: 1px solid #ff4444; color: #ff4444; }
+
+  .field select {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+    padding: 9px 12px; color: var(--text); font-family: var(--display);
+    font-size: 0.88rem; outline: none; width: 100%; color-scheme: dark;
+  }
+  .field select:focus { border-color: var(--accent); }
+  .badge-queued { background: rgba(240,224,64,0.08); color: var(--yellow); border: 1px solid rgba(240,224,64,0.3); }
+  .badge-uploading { background: rgba(80,160,255,0.08); color: #6ab0ff; border: 1px solid rgba(80,160,255,0.3); }
+  .badge-failed { background: rgba(255,68,68,0.08); color: #ff4444; border: 1px solid rgba(255,68,68,0.3); }
+  .job-error { font-family: var(--mono); font-size: 0.68rem; color: #ff4444; margin-top: 4px; }
+  .job-time a { color: var(--accent); }
+  .header-right { display: flex; align-items: center; gap: 14px; }
+  #logout-link { display: none; font-family: var(--mono); font-size: 0.72rem; color: var(--muted); text-decoration: none; }
+  #logout-link:hover { color: var(--accent); }
 </style>
 </head>
 <body>
@@ -152,10 +167,13 @@
     <div class="logo-mark">AS</div>
     Auto<span>Shorts</span>
   </div>
-  <button class="auth-pill" id="auth-btn" onclick="handleAuth()">
-    <span class="dot"></span>
-    <span id="auth-label">Connect YouTube</span>
-  </button>
+  <div class="header-right">
+    <a id="logout-link" href="/logout">log out</a>
+    <button class="auth-pill" id="auth-btn" onclick="handleAuth()">
+      <span class="dot"></span>
+      <span id="auth-label">Connect YouTube</span>
+    </button>
+  </div>
 </header>
 
 <main>
@@ -182,15 +200,19 @@
 <div class="toast" id="toast"></div>
 
 <script>
-let selectedFiles = [];
+let items = [];  // { file, title, desc, tags, time, privacy }
+const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 async function checkAuth() {
-  const { logged_in } = await fetch('/status').then(r => r.json());
-  if (logged_in) {
+  const s = await fetch('/status').then(r => r.json()).catch(() => ({}));
+  if (s.logged_in) {
     document.getElementById('auth-btn').classList.add('connected');
     document.getElementById('auth-label').textContent = 'Connected';
-    updateSubmitBtn();
   }
+  if (s.password_enabled) document.getElementById('logout-link').style.display = 'inline';
+  updateSubmitBtn();
 }
 function handleAuth() {
   if (document.getElementById('auth-btn').classList.contains('connected')) return;
@@ -202,59 +224,63 @@ const fileInput = document.getElementById('file-input');
 dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
 dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
 dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('dragover'); addFiles([...e.dataTransfer.files]); });
-fileInput.addEventListener('change', () => addFiles([...fileInput.files]));
+fileInput.addEventListener('change', () => { addFiles([...fileInput.files]); fileInput.value = ''; });
 
 function addFiles(files) {
-  files.forEach(f => { if (!selectedFiles.find(x => x.name === f.name)) selectedFiles.push(f); });
-  if (selectedFiles.length > 20) { selectedFiles = selectedFiles.slice(0, 20); showToast('Max 20 videos', 'error'); }
+  files.forEach(f => {
+    if (!items.find(x => x.file.name === f.name && x.file.size === f.size)) {
+      items.push({ file: f, title: '', desc: '', tags: '', time: null, privacy: 'public' });
+    }
+  });
+  if (items.length > 20) { items = items.slice(0, 20); showToast('Max 20 videos', 'error'); }
   renderCards();
 }
-function removeFile(name) {
-  selectedFiles = selectedFiles.filter(f => f.name !== name);
-  renderCards();
-}
+function removeItem(i) { items.splice(i, 1); renderCards(); }
 
-function getAutoTime(index) {
-  const now = new Date();
-  const ms = index === 0
-    ? now.getTime() + 10 * 60 * 1000
-    : now.getTime() + 10 * 60 * 1000 + index * 5 * 60 * 60 * 1000;
+function pad(n) { return String(n).padStart(2, '0'); }
+function toLocalInput(ms) {
   const d = new Date(ms);
-  const pad = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
-
+function getAutoTime(index) {
+  return toLocalInput(Date.now() + 10 * 60 * 1000 + index * 5 * 60 * 60 * 1000);
+}
 function getAutoLabel(index) {
-  if (index === 0) return '⚡ +10 min from now';
-  return `⏱ +${index * 5}hrs from now`;
+  return index === 0 ? '⚡ +10 min from now' : `⏱ +${index * 5}hrs from now`;
 }
 
 function renderCards() {
   const list = document.getElementById('video-list');
-  list.innerHTML = selectedFiles.map((f, i) => `
+  list.innerHTML = items.map((it, i) => `
     <div class="video-card">
       <div class="card-header">
-        <span class="card-num">#${String(i+1).padStart(2,'0')}</span>
-        <span class="card-filename">${f.name}</span>
-        <button class="card-remove" onclick="removeFile('${f.name}')">✕</button>
+        <span class="card-num">#${pad(i+1)}</span>
+        <span class="card-filename">${esc(it.file.name)}</span>
+        <button class="card-remove" onclick="removeItem(${i})">✕</button>
       </div>
       <div class="card-body">
         <div class="field full">
           <label>Title</label>
-          <input type="text" class="v-title" placeholder="Enter video title..." />
+          <input type="text" maxlength="100" value="${esc(it.title)}" oninput="items[${i}].title=this.value" placeholder="Enter video title..." />
         </div>
         <div class="field full">
           <label>Description</label>
-          <textarea class="v-desc" placeholder="Add a description..."></textarea>
+          <textarea oninput="items[${i}].desc=this.value" placeholder="Add a description...">${esc(it.desc)}</textarea>
         </div>
         <div class="field">
           <label>Tags</label>
-          <input type="text" class="v-tags" placeholder="shorts, viral, gaming" />
+          <input type="text" value="${esc(it.tags)}" oninput="items[${i}].tags=this.value" placeholder="shorts, viral, gaming" />
         </div>
         <div class="field">
-          <label>Schedule Time</label>
-          <input type="datetime-local" class="v-time" value="${getAutoTime(i)}" />
-          <span class="auto-time-badge">${getAutoLabel(i)}</span>
+          <label>Visibility</label>
+          <select onchange="items[${i}].privacy=this.value">
+            ${['public','unlisted','private'].map(p => `<option value="${p}" ${it.privacy === p ? 'selected' : ''}>${p}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field full">
+          <label>Schedule Time (${esc(TZ)})</label>
+          <input type="datetime-local" value="${esc(it.time || getAutoTime(i))}" oninput="items[${i}].time=this.value" />
+          ${it.time ? '' : `<span class="auto-time-badge">${getAutoLabel(i)}</span>`}
         </div>
       </div>
     </div>
@@ -265,53 +291,72 @@ function renderCards() {
 function updateSubmitBtn() {
   const btn = document.getElementById('submit-btn');
   const connected = document.getElementById('auth-btn').classList.contains('connected');
-  btn.disabled = selectedFiles.length === 0 || !connected;
-  btn.textContent = selectedFiles.length > 0
-    ? `Upload & Schedule ${selectedFiles.length} Video${selectedFiles.length > 1 ? 's' : ''}`
+  btn.disabled = items.length === 0 || !connected;
+  btn.textContent = items.length > 0
+    ? `Upload & Schedule ${items.length} Video${items.length > 1 ? 's' : ''}`
     : 'Upload & Schedule';
 }
 
 async function submitAll() {
-  const cards = document.querySelectorAll('.video-card');
-  if (!cards.length) return;
+  if (!items.length) return;
   const fd = new FormData();
-  cards.forEach((card, i) => {
-    fd.append('videos', selectedFiles[i]);
-    fd.append('title', card.querySelector('.v-title').value || selectedFiles[i].name);
-    fd.append('description', card.querySelector('.v-desc').value || '');
-    fd.append('tags', card.querySelector('.v-tags').value || '');
-    fd.append('schedule_time', card.querySelector('.v-time').value.slice(0,16));
+  items.forEach((it, i) => {
+    fd.append('videos', it.file);
+    fd.append('title', it.title || it.file.name);
+    fd.append('description', it.desc);
+    fd.append('tags', it.tags);
+    fd.append('privacy', it.privacy);
+    fd.append('schedule_time', (it.time || getAutoTime(i)).slice(0, 16));
   });
+  fd.append('tz', TZ);
   const btn = document.getElementById('submit-btn');
-  btn.disabled = true; btn.textContent = 'Scheduling...';
+  btn.disabled = true; btn.textContent = 'Uploading to server...';
   try {
-    const data = await fetch('/upload', { method: 'POST', body: fd }).then(r => r.json());
+    const res = await fetch('/upload', { method: 'POST', body: fd });
+    const data = await res.json();
     if (data.error) showToast(data.error, 'error');
-    else { showToast('✓ ' + data.message, 'success'); selectedFiles = []; renderCards(); loadJobs(); }
+    else { showToast('✓ ' + data.message, 'success'); items = []; renderCards(); loadJobs(); }
   } catch { showToast('Something went wrong', 'error'); }
   btn.disabled = false; updateSubmitBtn();
 }
 
 async function loadJobs() {
-  const jobs = await fetch('/jobs').then(r => r.json());
+  let jobs;
+  try { jobs = await fetch('/jobs').then(r => r.json()); } catch { return; }
+  if (!Array.isArray(jobs)) return;
   const list = document.getElementById('jobs-list');
   document.getElementById('queue-count').textContent = jobs.length ? `(${jobs.length})` : '';
   if (!jobs.length) { list.innerHTML = '<div class="empty">// no jobs scheduled yet</div>'; return; }
-  list.innerHTML = jobs.map((j, i) => `
+  list.innerHTML = jobs.map((j, i) => {
+    const label = j.status === 'uploading' ? `uploading ${j.progress || 0}%` : j.status;
+    const link = j.status === 'done' && j.video_id
+      ? ` · <a href="https://www.youtube.com/watch?v=${esc(j.video_id)}" target="_blank" rel="noopener">watch</a>` : '';
+    return `
     <div class="job-card">
-      <span class="job-index">${String(i+1).padStart(2,'0')}</span>
+      <span class="job-index">${pad(i+1)}</span>
       <div class="job-info">
-        <div class="job-title">${j.title || 'Untitled'}</div>
-        <div class="job-time">◷ ${j.schedule_time.replace('T',' ')}</div>
+        <div class="job-title">${esc(j.title) || 'Untitled'}</div>
+        <div class="job-time">◷ ${esc((j.schedule_time || '').replace('T',' '))} · ${esc(j.privacy)}${link}</div>
+        ${j.error ? `<div class="job-error">${esc(j.error)}</div>` : ''}
       </div>
-      <span class="job-badge badge-${j.status}">${j.status}</span>
-      <button class="job-del" onclick="deleteJob('${j.id}')">remove</button>
-    </div>
-  `).join('');
+      <span class="job-badge badge-${esc(j.status)}">${esc(label)}</span>
+      ${j.status === 'failed' ? `<button class="job-del" onclick="retryJob('${esc(j.id)}')">retry</button>` : ''}
+      <button class="job-del" onclick="deleteJob('${esc(j.id)}')">remove</button>
+    </div>`;
+  }).join('');
+}
+
+async function retryJob(id) {
+  const res = await fetch('/retry/' + id, { method: 'POST' });
+  const data = await res.json();
+  if (data.error) showToast(data.error, 'error');
+  loadJobs();
 }
 
 async function deleteJob(id) {
-  await fetch('/delete_job/' + id, { method: 'DELETE' });
+  const res = await fetch('/delete_job/' + id, { method: 'DELETE' });
+  const data = await res.json();
+  if (data.error) showToast(data.error, 'error');
   loadJobs();
 }
 
@@ -322,7 +367,7 @@ function showToast(msg, type='success') {
 }
 
 checkAuth(); loadJobs();
-setInterval(loadJobs, 15000);
+setInterval(() => { if (!document.hidden) loadJobs(); }, 5000);
 </script>
 </body>
 </html>
