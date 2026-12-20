@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.env
+.venv/
+venv/
+
+# secrets and runtime data, never commit these
+client_secrets.json
+yt-scheduler/client_secrets.json
+yt-scheduler/.secret_key
+yt-scheduler/*.db
+yt-scheduler/*.db-wal
+yt-scheduler/*.db-shm
+yt-scheduler/uploads/
+yt-scheduler/jobs.json
